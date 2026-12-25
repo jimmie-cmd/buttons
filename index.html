@@ -1,0 +1,78 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Button Press</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f2ed;color:#212b28;font:16px system-ui}header,main,.row{display:flex;align-items:center;justify-content:space-between;gap:16px}header{background:white;padding:18px 6%;font-size:21px;font-weight:800;letter-spacing:-.7px}b{color:#08785f}main{max-width:1000px;margin:32px auto;padding:0 22px;gap:6%}aside{width:340px}h1{font-size:36px;letter-spacing:-1.6px;margin:10px 0}p,small{color:#596661;line-height:1.55}small{font-size:13px}button,select{font:600 15px system-ui;border:1px solid #d1d7d2;background:white;color:inherit;border-radius:10px;padding:12px 15px;cursor:pointer}button:hover{filter:brightness(.95)}button:disabled{opacity:.45;cursor:default}.primary{background:#076b53;color:white;border-color:transparent}aside button{width:100%}.row{margin:14px 0}input{width:100%;accent-color:#08785f}section{flex:1;min-width:0}article{background:white;box-shadow:0 6px 28px #243b3320;aspect-ratio:215.9/279.4;display:grid;grid-template-columns:repeat(3,1fr);align-content:center;padding:0 8%;gap:2.6% 2.2%}article button{width:100%;align-self:center;aspect-ratio:1;border-radius:50%;padding:0;border:1.5px dashed #b6c8c0;background:#f4f8f5;color:#719287;font:300 32px system-ui;position:relative;touch-action:none;min-width:0}article button.active{outline:3px solid #079675;outline-offset:2px;background:#ddf5eb;color:#08785f}canvas{display:block;width:100%;border-radius:50%;cursor:move}article button:has(canvas){border:0;background:white}hr{border:0;border-top:1px solid #d7dcd6;margin:23px 0}#msg{color:#a43322}footer{display:none}
+@media screen and (max-width:730px){main{flex-direction:column;gap:18px}aside,section{width:100%;max-width:480px}header{font-size:18px}h1{font-size:28px}}
+@page{size:letter portrait;margin:0}
+@media print{header,aside,section>.row{display:none}body,main,section{display:block;margin:0;padding:0;background:white;width:100%;max-width:none}article{display:grid;width:100%;height:278mm;aspect-ratio:auto;padding:0;justify-content:center;grid-template-columns:repeat(3,var(--d));grid-auto-rows:var(--d);gap:3mm;box-shadow:none}article button,article button.active{visibility:hidden;outline:none;background:none;border:none;width:var(--d);height:var(--d)}canvas{visibility:visible;width:100%;height:100%;outline:.15mm solid #555;outline-offset:-.075mm}footer{display:block;position:absolute;top:12mm;left:50%;transform:translateX(-50%);width:50mm;border-bottom:.2mm solid black;text-align:center;font:10pt system-ui}}
+</style>
+<header><span><b>◉</b> Button Press</span><button class=primary id=go disabled>Print sheet ↗</button></header>
+<main><aside><b>PHOTO BUTTONS</b><h1>Make your sheet</h1><p>Drop a photo onto any circle or choose up to nine at once. Drag a photo to adjust the crop.</p>
+<input type=file id=files multiple accept="image/*" hidden><button class=primary id=pick>＋ Choose photos</button><div role=status id=msg></div>
+<hr><div class=row><strong id=which></strong><small id=percent></small></div>
+<input type=range aria-label=Zoom id=zoom min=100 max=450 value=100>
+<div class=row><button id=reset>Recenter</button><button id=removePhoto>Remove</button></div>
+<button id=fill>Fill empty circles with this photo</button>
+<hr><div class=row><label for=size>Cut diameter</label><select id=size></select></div>
+<small>Print at 100% or Actual size with headers and footers off. The test line should measure 50 mm. Check your press for extra wrap allowance.</small></aside>
+<section><article></article><div class=row><small>US Letter · 8.5 × 11 in</small><small id=count></small></div></section></main><footer>50 mm</footer>
+<script>
+const $=s=>document.getElementById(s),sheet=document.querySelector('article'),items=Array(9).fill(null),slots=[],z=$('zoom')
+let current=0
+for(let n=58;n<=64;n++)$('size').add(new Option(n+' mm',n))
+$('size').onchange=()=>document.documentElement.style.setProperty('--d',$('size').value+'mm')
+$('size').onchange()
+function select(i){
+ current=i
+ slots.forEach((b,j)=>b.classList.toggle('active',i===j))
+ let a=items[i],n=items.filter(Boolean).length
+ $('which').textContent='Circle '+(i+1)+' · Zoom'
+ z.value=a?a.zoom:100
+ $('percent').textContent=z.value+'%'
+ $('count').textContent=n+' of 9 filled'
+ $('go').disabled=!n
+ z.disabled=$('reset').disabled=$('removePhoto').disabled=!a
+ $('fill').disabled=!a||n===9
+}
+function draw(i){
+ let a=items[i],b=slots[i]
+ if(!a){b.textContent='+';return}
+ let c=b.firstElementChild
+ if(!c){c=document.createElement('canvas');c.width=c.height=1000;b.replaceChildren(c)}
+ let ctx=c.getContext('2d'),im=a.im,k=10*a.zoom/Math.min(im.width,im.height),w=im.width*k,h=im.height*k
+ const bound=(v,l)=>Math.max(-l,Math.min(l,v))
+ a.x=bound(a.x,(w-1000)/2);a.y=bound(a.y,(h-1000)/2)
+ ctx.fillStyle='white';ctx.fillRect(0,0,1000,1000);ctx.imageSmoothingQuality='high'
+ ctx.drawImage(im,500-w/2+a.x,500-h/2+a.y,w,h)
+}
+async function add(list,i){
+ $('msg').textContent=''
+ let targets=[i,...items.map((a,j)=>j).filter(j=>j!==i&&!items[j])]
+ for(let f of Array.from(list)){
+ if(!targets.length){$('msg').textContent='Sheet full. Extra photos skipped.';break}
+ let im=new Image(),url=URL.createObjectURL(f)
+ try{im.src=url;await im.decode();let j=targets.shift();items[j]={im,x:0,y:0,zoom:100};draw(j)}
+ catch{$('msg').textContent='Could not open that image. Try JPG or PNG.'}finally{URL.revokeObjectURL(url)}
+ }
+ select(i)
+}
+for(let i=0;i<9;i++){
+ let b=document.createElement('button');slots.push(b);sheet.append(b);draw(i)
+ b.setAttribute('aria-label','Circle '+(i+1))
+ b.onclick=()=>{select(i);if(!items[i])$('files').click()}
+ b.ondrop=e=>{e.preventDefault();e.stopPropagation();add(e.dataTransfer.files,i)}
+ let drag
+ b.onpointerdown=e=>{select(i);if(items[i]){b.setPointerCapture(e.pointerId);drag=[e.clientX,e.clientY,items[i].x,items[i].y]}}
+ b.onlostpointercapture=()=>drag=null
+ b.onpointermove=e=>{if(drag&&items[i]){let r=1000/b.getBoundingClientRect().width;items[i].x=drag[2]+(e.clientX-drag[0])*r;items[i].y=drag[3]+(e.clientY-drag[1])*r;draw(i)}}
+}
+document.ondragover=e=>e.preventDefault()
+document.ondrop=e=>{e.preventDefault();add(e.dataTransfer.files,current)}
+$('pick').onclick=()=>$('files').click()
+$('files').onchange=e=>{add(Array.from(e.target.files),current);e.target.value=''}
+z.oninput=()=>{items[current].zoom=+z.value;draw(current);select(current)}
+$('reset').onclick=()=>{Object.assign(items[current],{x:0,y:0,zoom:100});draw(current);select(current)}
+$('removePhoto').onclick=()=>{items[current]=null;draw(current);select(current)}
+$('fill').onclick=()=>{items.forEach((a,i)=>{if(!a){items[i]={...items[current]};draw(i)}});select(current)}
+$('go').onclick=()=>window.print()
+select(0)
+</script></html>
