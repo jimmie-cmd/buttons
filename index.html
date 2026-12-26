@@ -9,8 +9,15 @@ article button:not(.active):has(canvas){touch-action:pan-y}article button:not(.a
 article button:not(.active):has(canvas)::after{content:'🔒';position:absolute;right:5%;bottom:5%;font-size:13px;background:white;border-radius:50%;padding:4px}
 #minus,#plus{font-size:23px;touch-action:manipulation;padding:7px}
 @media print{dialog,article button::after{display:none!important}}
+#draftbar{max-width:956px;margin:16px auto;padding:0 12px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+#draftbar input{flex:1;min-width:110px;padding:11px;border:1px solid #ccd6cf;border-radius:9px;font:inherit}
+#saved{flex-basis:100%}#drafts{overflow-wrap:anywhere}#list div{border-top:1px solid #ddd;margin-top:14px;padding-top:12px}#list button{margin:4px 0}
+@media print{#draftbar{display:none}}
 </style>
 <header><span><b>◉</b> Button Press</span><button class=primary id=go disabled>Print sheet ↗</button></header>
+<div id=draftbar><input id=titleDraft aria-label="Draft name" maxlength=70 placeholder="Name your sheet"><button id=manage>Drafts</button><small id=saved role=status>Photos autosave in this browser.</small></div>
+<dialog id=drafts><h2>My drafts</h2><p>Saved in this browser only. Download a copy before clearing browser data or switching devices. It contains the original photos.</p>
+<button id=fresh class=primary>New sheet</button><button id=exportDraft>Download draft</button><button id=importDraft>Import draft</button><input hidden type=file id=backup accept=".buttons,application/octet-stream"><button id=done>Back to editing</button><div id=list></div></dialog>
 <dialog id=options><h2>Print sheet</h2><p id=details></p><button class=primary id=direct>Print now</button><a id=openPDF target="_blank" rel=noopener>Open printable PDF ↗</a><a id=savePDF download="ButtonPress.pdf">Download PDF</a><small id=hint>On iPhone, open the PDF and tap Share → Print. Use US Letter and check the 50 mm line.</small><button id=back>Back to editing</button></dialog>
 <main><aside><b>PHOTO BUTTONS</b><h1>Make your sheet</h1><p>Drop a photo onto any circle or choose up to nine at once. Drag the selected photo to adjust it. Other photos lock until you tap them.</p>
 <input type=file id=files multiple accept="image/*" hidden><button class=primary id=pick>＋ Choose photos</button><div role=status id=msg></div>
@@ -52,15 +59,17 @@ function draw(i){
  ctx.drawImage(im,500-w/2+a.x,500-h/2+a.y,w,h)
 }
 async function add(list,i){
+ if(busy)return
+ busy=true
  $('msg').textContent=''
  let targets=[i,...items.map((a,j)=>j).filter(j=>j!==i&&!items[j])]
  for(let f of Array.from(list)){
  if(!targets.length){$('msg').textContent='Sheet full. Extra photos skipped.';break}
  let im=new Image(),url=URL.createObjectURL(f)
- try{im.src=url;await im.decode();let j=targets.shift();items[j]={im,x:0,y:0,zoom:100};draw(j)}
+ try{im.src=url;await im.decode();let j=targets.shift();items[j]={im,file:f,x:0,y:0,zoom:100};draw(j)}
  catch{$('msg').textContent='Could not open that image. Try JPG or PNG.'}finally{URL.revokeObjectURL(url)}
  }
- select(i)
+ busy=false;select(i);changed()
 }
 for(let i=0;i<9;i++){
  let b=document.createElement('button');slots.push(b);sheet.append(b);draw(i)
@@ -69,8 +78,8 @@ for(let i=0;i<9;i++){
  b.ondrop=e=>{e.preventDefault();e.stopPropagation();add(e.dataTransfer.files,i)}
  let drag
  b.onpointerdown=e=>{if(i===current&&items[i]){b.setPointerCapture(e.pointerId);drag=[e.clientX,e.clientY,items[i].x,items[i].y]}}
- b.onlostpointercapture=()=>drag=null
- b.onpointermove=e=>{if(i===current&&drag&&items[i]){let r=1000/b.getBoundingClientRect().width;items[i].x=drag[2]+(e.clientX-drag[0])*r;items[i].y=drag[3]+(e.clientY-drag[1])*r;draw(i)}}
+ b.onlostpointercapture=()=>{if(drag)changed();drag=null}
+ b.onpointermove=e=>{if(i===current&&drag&&items[i]){let r=1000/b.getBoundingClientRect().width;items[i].x=drag[2]+(e.clientX-drag[0])*r;items[i].y=drag[3]+(e.clientY-drag[1])*r;draw(i);changed(350)}}
 }
 document.ondragover=e=>e.preventDefault()
 document.ondrop=e=>{e.preventDefault();add(e.dataTransfer.files,current)}
@@ -78,13 +87,13 @@ $('pick').onclick=()=>$('files').click()
 $('files').onchange=e=>{add(Array.from(e.target.files),current);e.target.value=''}
 function zoom(step){
  const a=items[current],next=Math.max(100,Math.min(450,a.zoom+step))
- a.x*=next/a.zoom;a.y*=next/a.zoom;a.zoom=next;draw(current);select(current)
+ a.x*=next/a.zoom;a.y*=next/a.zoom;a.zoom=next;draw(current);select(current);changed()
 }
 $('minus').onclick=()=>zoom(-5)
 $('plus').onclick=()=>zoom(5)
-$('reset').onclick=()=>{Object.assign(items[current],{x:0,y:0,zoom:100});draw(current);select(current)}
-$('removePhoto').onclick=()=>{items[current]=null;draw(current);select(current)}
-$('fill').onclick=()=>{items.forEach((a,i)=>{if(!a){items[i]={...items[current]};draw(i)}});select(current)}
+$('reset').onclick=()=>{Object.assign(items[current],{x:0,y:0,zoom:100});draw(current);select(current);changed()}
+$('removePhoto').onclick=()=>{items[current]=null;draw(current);select(current);changed()}
+$('fill').onclick=()=>{items.forEach((a,i)=>{if(!a){items[i]={...items[current]};draw(i)}});select(current);changed()}
 function makePDF(){
  const mm=72/25.4,d=+$('size').value*mm,step=d+3*mm
  let parts=['%PDF-1.4\n'],len=parts[0].length,offset=[0],refs='',ops='0.4 w 0.3 G '+(306-25*mm)+' 742 m '+(306+25*mm)+' 742 l S BT /F 10 Tf 291 748 Td (50 mm) Tj ET\n'
@@ -134,4 +143,128 @@ $('go').onclick=()=>{
 $('back').onclick=()=>$('options').close()
 $('direct').onclick=()=>{$('options').close();window.print()}
 select(0)
+const note=s=>$('saved').textContent=s
+let key=crypto.randomUUID(),dirty=false,timer,busy=false,revision=0,db
+const database=()=>db||(db=new Promise((resolve,reject)=>{
+ const req=indexedDB.open('button-press-sheets',1)
+ req.onupgradeneeded=()=>req.result.createObjectStore('sheets',{keyPath:'id'})
+ req.onsuccess=()=>resolve(req.result)
+ req.onerror=()=>reject(req.error)
+}))
+async function data(action,value){
+ const conn=await database()
+ return new Promise((resolve,reject)=>{
+  const tx=conn.transaction('sheets',action==='getAll'?'readonly':'readwrite')
+  const req=tx.objectStore('sheets')[action](value)
+  tx.oncomplete=()=>resolve(req.result)
+  tx.onabort=()=>reject(tx.error)
+ })
+}
+function snapshot(){
+ const photos=[]
+ const cells=items.map(a=>{
+  if(!a)return null
+  if(!photos.includes(a.file))photos.push(a.file)
+  return {image:photos.indexOf(a.file),x:a.x,y:a.y,zoom:a.zoom}
+ })
+ return {id:key,name:$('titleDraft').value,size:$('size').value,time:Date.now(),photos,cells}
+}
+function changed(delay=0){
+ revision++;dirty=true;clearTimeout(timer);note('Saving…')
+ if(delay)timer=setTimeout(save,delay)
+ else save()
+}
+async function save(){
+ clearTimeout(timer)
+ if(!dirty)return true
+ const rev=revision
+ try{
+  await data('put',snapshot())
+  if(rev===revision){dirty=false;note('Saved in this browser · Open Drafts to resume')}
+  return rev===revision
+ }catch{note('Not saved. Use Drafts → Download draft to keep a copy.');return false}
+}
+$('titleDraft').oninput=()=>changed(300)
+$('size').addEventListener('change',()=>changed())
+document.addEventListener('visibilitychange',()=>{if(document.hidden)save()})
+window.addEventListener('pagehide',()=>save())
+async function restore(d,copy=false){
+ if(busy)return
+ busy=true
+ try{
+  if(!await save()){alert('Download your unsaved work before leaving this sheet.');return}
+  const images=[]
+  if(d){
+   if(!Array.isArray(d.cells)||d.cells.length!==9||d.photos.length>9||!['58','59','60','61','62','63','64'].includes(d.size))throw Error()
+   for(const file of d.photos){
+    const im=new Image(),url=URL.createObjectURL(file)
+    try{im.src=url;await im.decode();images.push(im)}finally{URL.revokeObjectURL(url)}
+   }
+  }
+  const next=d?d.cells.map(c=>{
+   if(!c)return null
+   if(!Number.isInteger(c.image)||!images[c.image]||![c.x,c.y,c.zoom].every(Number.isFinite)||c.zoom<100||c.zoom>450)throw Error()
+   return {im:images[c.image],file:d.photos[c.image],x:c.x,y:c.y,zoom:c.zoom}
+  }):Array(9).fill(null)
+  key=d&&!copy?d.id:crypto.randomUUID()
+  $('titleDraft').value=String(d?.name||'').slice(0,70)
+  $('size').value=d?.size||'58';$('size').onchange()
+  items.splice(0,9,...next);items.forEach((_,i)=>draw(i));select(Math.max(0,items.findIndex(Boolean)))
+  $('drafts').close();$('msg').textContent=''
+  note(d?'Draft opened · Changes autosave here':'New sheet · Photos autosave here')
+  if(copy)changed()
+ }catch{alert('Could not open this draft. Your current sheet is unchanged.')}
+ finally{busy=false}
+}
+async function menu(){
+ if(busy){note('Wait for photos to finish loading.');return}
+ const list=$('list');list.replaceChildren()
+ if(!$('drafts').open)$('drafts').showModal()
+ try{
+  const ok=await save()
+  const all=await data('getAll')
+  if(!ok)throw Error()
+  if(!all.length)list.textContent='No saved drafts yet.'
+  all.sort((a,b)=>b.time-a.time).forEach(d=>{
+   const row=document.createElement('div'),open=document.createElement('button'),del=document.createElement('button')
+   row.textContent=new Date(d.time).toLocaleString()+' · '+d.cells.filter(Boolean).length+' photos · '+d.size+' mm'
+   open.textContent=(d.id===key?'Current · ':'Open · ')+(d.name.trim()||'Untitled sheet')
+   open.onclick=()=>restore(d)
+   del.textContent='Delete'
+   del.onclick=async()=>{
+    if(!confirm('Delete this saved draft from this browser?'))return
+    try{await data('delete',d.id);if(key===d.id){key=crypto.randomUUID();note('Draft deleted. The next edit will save a new copy.')}menu()}catch{alert('Could not delete draft.')}
+   }
+   row.append(open,del);list.append(row)
+  })
+ }catch{list.textContent='Browser storage unavailable. Download a draft to keep your work.'}
+}
+$('manage').onclick=menu
+$('done').onclick=()=>$('drafts').close()
+$('fresh').onclick=()=>restore(null)
+$('exportDraft').onclick=()=>{
+ const {photos,...meta}=snapshot()
+ const header=JSON.stringify({...meta,format:'buttons1',files:photos.map(f=>[f.size,f.type])})
+ const bytes=new TextEncoder().encode(header)
+ const link=document.createElement('a')
+ link.href=URL.createObjectURL(new Blob([String(bytes.length).padStart(8,'0'),bytes,...photos],{type:'application/octet-stream'}))
+ link.download=(meta.name.trim()||'ButtonPress')+'.buttons'
+ $('drafts').append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(link.href),60000)
+}
+$('importDraft').onclick=()=>$('backup').click()
+$('backup').onchange=async e=>{
+ const f=e.target.files[0];e.target.value='';if(!f)return
+ try{
+  let end=8+Number(await f.slice(0,8).text())
+  if(!Number.isInteger(end)||end>65536)throw Error()
+  const d=JSON.parse(await f.slice(8,end).text())
+  if(d.format!=='buttons1'||!Array.isArray(d.files)||d.files.length>9)throw Error()
+  d.photos=d.files.map(([size,type])=>{
+   if(!Number.isSafeInteger(size)||size<=0||end+size>f.size)throw Error()
+   const blob=f.slice(end,end+size,type);end+=size;return blob
+  })
+  if(end!==f.size)throw Error()
+  await restore(d,true)
+ }catch{alert('Choose a .buttons file downloaded from Button Press.')}
+}
 </script></html>
